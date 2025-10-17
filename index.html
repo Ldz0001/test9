@@ -1,0 +1,1043 @@
+
+<!DOCTYPE html>
+<!--
+[COMMENT START]
+Event Planner Pro – Single-file HTML App
+Ready for GitHub Pages
+
+How to deploy (GitHub Pages):
+1) Create a repo, add this file as `index.html` at the repo root.
+2) (Recommended) Add a minimal `404.html` with this content to support SPA routing if you later switch to non-hash routes:
+   <!DOCTYPE html><meta charset="utf-8"><script>location.href='/'</script>
+3) Enable GitHub Pages on the repo (Settings → Pages → Source: "Deploy from a branch" → branch "main"/"/" root).
+4) Open: https://<your-username>.github.io/<repo>/#/dashboard (hash routes required).
+5) Maps load from Leaflet CDN (allowed). Everything else is offline-ready after first load.
+
+Perf notes:
+• One-file SPA with hash routing for instant navigation; no render-blocking fonts/frameworks.
+• Modular JS (≤ ~60 lines per function) with batched DOM updates, Fragment insertion, and minimal reflow.
+• Tables lazy-render in chunks with “Show more”.
+• Icons via inline SVG sprite (no HTTP requests).
+• Data stored in localStorage; autosave. Optional SW via Blob registration to cache this file (graceful fallback).
+• Accessible: WCAG 2.2 AA focus rings, ARIA landmarks/roles/labels, keyboard shortcuts & skip links, semantic tables, high contrast, print styles.
+
+[COMMENT END]
+-->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <title>Event Planner Pro — Single-file (Hash Routing, Offline, A11y)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <!-- Leaflet (maps allowed to use CDN) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <style>
+    :root{
+      --bg:#F6F3FF; --overlay: radial-gradient(900px 500px at -150px -200px,#d8ccff55,transparent 60%), radial-gradient(1000px 600px at 120% -100px,#e9e2ff66,transparent 60%), #F6F3FF;
+      --panel:#fff; --card:#FCFAFF; --border:#E4DDF8; --text:#1f1b2e; --muted:#524a79;
+      --accent:#7c3aed; --accent-2:#5b21b6; --accent-3:#a78bfa;
+      --success:#059669; --warning:#d97706; --danger:#dc2626;
+      --table-odd:#F3EEFF; --shadow:0 8px 28px rgba(72,50,154,.08); --glass:rgba(255,255,255,.75);
+      --focus:#7c3aed66; --pill:#efeaff; --popover:#fff; --popover-border:#dcd3fb;
+      --kbd:#111; --kbd-bg:#fff; --ring: 0 0 0 3px var(--focus);
+    }
+    [data-theme="dark"]{
+      --bg:#161226; --overlay: radial-gradient(900px 500px at -150px -200px,#7c3aed22,transparent 60%), radial-gradient(1000px 600px at 120% -100px,#a78bfa1a,transparent 60%), #161226;
+      --panel:#1c1533; --card:#1b1437; --border:#3f3cbb; --text:#f5f3ff; --muted:#d6d3ef;
+      --accent:#a78bfa; --accent-2:#7c3aed; --accent-3:#c4b5fd;
+      --success:#34d399; --warning:#f59e0b; --danger:#ef4444;
+      --table-odd:#211a4b; --shadow:0 8px 28px rgba(0,0,0,.45); --glass:rgba(29,23,57,.75);
+      --focus:#7c3aed55; --pill:#241d50; --popover:#1c1637; --popover-border:#4b3bb0;
+      --kbd:#fff; --kbd-bg:#000;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;background:var(--overlay);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,"Noto Sans";line-height:1.45;letter-spacing:.2px}
+    :focus-visible{outline:2px solid var(--accent-3); box-shadow:var(--ring); border-radius:6px}
+    a.skip{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+    a.skip:focus{left:8px;top:8px;width:auto;height:auto;background:#fff;color:#000;padding:8px 10px;border-radius:8px;z-index:1000}
+    header{position:sticky;top:0;z-index:40;backdrop-filter:blur(10px);background:var(--glass);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 16px}
+    header h1{margin:0;font-size:18px;font-weight:800;letter-spacing:.4px}
+    nav[role="navigation"]{display:flex;gap:8px;flex-wrap:wrap}
+    .tab-btn{background:#fff;color:var(--text);border:1px solid var(--border);padding:8px 12px;font-size:13px;border-radius:12px;cursor:pointer;box-shadow:0 1px 0 #00000010,inset 0 0 0 1px #ffffff66;transition:transform .06s,box-shadow .12s,border-color .12s,background .12s}
+    [data-theme="dark"] .tab-btn{background:#1c1637;box-shadow:inset 0 0 0 1px #ffffff10,0 1px 0 #00000050}
+    .tab-btn:hover{border-color:var(--accent-3);box-shadow:0 4px 14px rgba(124,58,237,.2);transform:translateY(-1px)}
+    .tab-btn[aria-current="page"]{background:#f0eaff;border-color:var(--accent)}
+    [data-theme="dark"] .tab-btn[aria-current="page"]{background:#251c4f}
+    .theme-toggle{display:inline-flex;gap:10px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:6px 12px;background:#fff;cursor:pointer}
+    [data-theme="dark"] .theme-toggle{background:#1c1637}
+    .theme-toggle .label{font-size:12px;color:var(--muted)}
+    .icon{width:18px;height:18px;display:inline-block}
+    main{padding:18px;max-width:1320px;margin:0 auto 56px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;box-shadow:var(--shadow)}
+    .grid{display:grid;gap:12px}
+    .grid.kpi{grid-template-columns:repeat(4,minmax(0,1fr))}
+    @media(max-width:1000px){.grid.kpi{grid-template-columns:repeat(2,1fr)}}
+    @media(max-width:620px){.grid.kpi{grid-template-columns:1fr}}
+    .card h3{margin:0 0 6px;font-size:14px;color:var(--muted);font-weight:700}
+    .kpi .value{font-size:34px;font-weight:900;margin-top:6px;color:var(--accent-2);text-shadow:0 0 8px #7c3aed18}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .spacer{flex:1}.two{display:grid;grid-template-columns:1.6fr 1.4fr;gap:12px}
+    @media(max-width:1100px){.two{grid-template-columns:1fr}}
+    input,select,textarea,button{background:#fff;color:var(--text);border:1px solid var(--border);border-radius:12px;padding:9px 12px;font-size:14px;box-shadow:inset 0 0 0 1px #ffffffcc}
+    [data-theme="dark"] input,[data-theme="dark"] select,[data-theme="dark"] textarea,[data-theme="dark"] button{background:#1a1538;box-shadow:inset 0 0 0 1px #ffffff10;color:var(--text)}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent-3);box-shadow:0 0 0 3px var(--focus),inset 0 0 0 1px #ffffff80}
+    textarea{min-height:100px}
+    button.primary{background:linear-gradient(180deg,#9f7aea,#7c3aed);color:#fff;border-color:var(--accent)}
+    button.primary:hover{box-shadow:0 6px 20px rgba(124,58,237,.35)}
+    button.ghost{background:#f8f6ff}[data-theme="dark"] button.ghost{background:#1a1530}
+    button.success{background:linear-gradient(180deg,#10b981,#059669);color:#fff;border-color:#10b981}
+    button.danger{background:linear-gradient(180deg,#ef4444,#b91c1c);color:#fff;border-color:#ef4444}
+    button.link{background:transparent;border-color:transparent;text-decoration:underline;cursor:pointer;padding:4px 6px;border-radius:8px}
+    .table-wrap{overflow:auto;border-radius:12px;border:1px solid var(--border)}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:top}
+    th{text-align:left;color:var(--muted);background:#f5f0ff;position:sticky;top:0;z-index:1}
+    [data-theme="dark"] th{background:#1a163b;color:#d6d3ef}
+    tbody tr:nth-child(odd) td{background:var(--table-odd)}
+    [data-theme="dark"] tr:hover td{background:#211a4b}
+    tr:hover td{background:#efe8ff}
+    .status{padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);white-space:nowrap}
+    .s-planning{background:#ede9fe;color:#5b21b6}.s-executing{background:#e0e7ff;color:#3730a3}
+    .s-completed{background:#e6f9f2;color:#065f46;border-color:#10b98166}.s-overdue{background:#fee2e2;color:#991b1b;border-color:#ef444466}
+    [data-theme="dark"] .s-planning{background:#291f5f;color:#c4b5fd}
+    [data-theme="dark"] .s-executing{background:#1f215f;color:#a5b4fc}
+    [data-theme="dark"] .s-completed{background:#1c2f2a;color:#86efac}
+    [data-theme="dark"] .s-overdue{background:#3a1820;color:#fecaca}
+    .pill{padding:3px 8px;border-radius:999px;border:1px solid var(--border);font-size:12px;background:var(--pill);color:var(--text)}
+    .muted{color:var(--muted)} .hr{height:1px;background:var(--border);margin:12px 0}
+    .map{height:440px;border-radius:12px;border:1px solid var(--border);overflow:hidden}
+    .autocomplete-wrap{position:relative}
+    .autocomplete-list{position:absolute;top:100%;left:0;right:0;z-index:30;background:var(--popover);border:1px solid var(--popover-border);border-radius:12px;margin-top:6px;box-shadow:var(--shadow);max-height:260px;overflow:auto}
+    .autocomplete-item{padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px}
+    .autocomplete-item:last-child{border-bottom:0}
+    .autocomplete-item:hover,.autocomplete-item.active{background:#efe8ff}
+    [data-theme="dark"] .autocomplete-item:hover,[data-theme="dark"] .autocomplete-item.active{background:#211a4b}
+    .kanban{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    .col{background:var(--card);border:1px dashed var(--border);border-radius:12px;padding:10px;min-height:220px}
+    .ticket{background:#fff;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px;margin:6px 0;box-shadow:0 1px 0 #00000010}
+    [data-theme="dark"] .ticket{background:#221a46}
+    .ticket.overdue{border-color:#ef4444}
+    .ticket .meta{font-size:12px;color:var(--muted)}
+    kbd{border:1px solid #999;border-bottom-width:2px;padding:1px 6px;border-radius:6px;background:var(--kbd-bg);color:var(--kbd);font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}
+    @media print{
+      @page{margin:12mm}
+      header, .no-print, #settings, #dashboard, #events, #tasks, #budget, #map {display:none !important}
+      #timeline, #vendors {display:block !important}
+      body{background:#fff}
+      .card{box-shadow:none;border:0;padding:0}
+      .table-wrap{border:0;overflow:visible}
+      th{position:static}
+    }
+  </style>
+</head>
+<body>
+<a class="skip" href="#main" data-testid="skip-link">Skip to content</a>
+<!-- Inline SVG sprite -->
+<svg width="0" height="0" style="position:absolute;left:-9999px;overflow:hidden" aria-hidden="true" focusable="false">
+  <symbol id="ic-sun" viewBox="0 0 24 24"><path d="M6.76 4.84l-1.8-1.79L3.17 4.84l1.79 1.8 1.8-1.8zm10.48 0l1.8-1.79 1.79 1.79-1.79 1.8-1.8-1.8zM12 4V1h-0v3h0zm0 19v-3h0v3h0zM4 12H1v0h3v0zm19 0h-3v0h3v0zM6.76 19.16l-1.8 1.79-1.79-1.79 1.79-1.8 1.8 1.8zm10.48 0l1.8 1.79 1.79-1.79-1.79-1.8-1.8 1.8zM12 7a5 5 0 100 10 5 5 0 000-10z"/></symbol>
+  <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M12.74 2a9 9 0 109.26 11.45A7.5 7.5 0 0112.74 2z"/></symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol>
+  <symbol id="ic-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="ic-trash" viewBox="0 0 24 24"><path d="M6 7h12l-1 14H7L6 7zm3-3h6l1 2H8l1-2z"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5L4 14.2 9 19l12-12-1.5-1.5z"/></symbol>
+  <symbol id="ic-download" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18l-5 5h3v6h4V7h3l-5-5z"/></symbol>
+  <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM7 10h3v6h4v-6h3l-5-5-5 5z"/></symbol>
+  <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.95 7.95 0 0012 4V1L7 6l5 5V7a5 5 0 11-4.9 6H5a7 7 0 107.65-6.65z"/></symbol>
+  <symbol id="ic-funnel" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4-2v-4L3 5z"/></symbol>
+  <symbol id="ic-pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"/></symbol>
+  <symbol id="ic-save" viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 00-2 2v14l4-4h10a2 2 0 002-2V5a2 2 0 00-2-2zM7 7h8v2H7V7z"/></symbol>
+  <symbol id="ic-calendar" viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3V2zm13 8H4v10h16V10z"/></symbol>
+  <symbol id="ic-map" viewBox="0 0 24 24"><path d="M15 4l-6 2-6-2v16l6 2 6-2 6 2V6l-6-2zM9 20l-4-1.33V5.33L9 6.67V20zm6 0l-4-1.33V6.67L15 5.33V20zm2-13.33l2 0.67v13.34l-2-0.67V6.67z"/></symbol>
+</svg>
+
+<header role="banner" aria-label="Application header">
+  <h1 id="appTitle">Event Planner Pro</h1>
+  <nav role="navigation" aria-label="Primary">
+    <button class="tab-btn" data-testid="nav-dashboard" data-route="#/dashboard" aria-current="page">Dashboard</button>
+    <button class="tab-btn" data-testid="nav-events" data-route="#/events">Events</button>
+    <button class="tab-btn" data-testid="nav-timeline" data-route="#/timeline">Timeline</button>
+    <button class="tab-btn" data-testid="nav-vendors" data-route="#/vendors">Vendors</button>
+    <button class="tab-btn" data-testid="nav-budget" data-route="#/budget">Budget</button>
+    <button class="tab-btn" data-testid="nav-tasks" data-route="#/tasks">Tasks</button>
+    <button class="tab-btn" data-testid="nav-map" data-route="#/map" aria-controls="map">Map</button>
+    <button class="tab-btn" data-testid="nav-settings" data-route="#/settings">Settings</button>
+  </nav>
+  <button id="themeToggle" class="theme-toggle" title="Toggle theme" aria-pressed="false" data-testid="theme-toggle">
+    <svg class="icon" id="themeIcon" aria-hidden="true"><use href="#ic-sun"></use></svg>
+    <span id="themeLabel" class="label">Light</span>
+  </button>
+</header>
+
+<main id="main" tabindex="-1">
+  <!-- DASHBOARD -->
+  <section id="dashboard" class="tab card" role="region" aria-labelledby="h-dashboard">
+    <h2 id="h-dashboard" class="visually-hidden" style="position:absolute;left:-9999px">Dashboard</h2>
+    <div class="grid kpi" aria-live="polite">
+      <div class="card kpi" role="group" aria-label="Upcoming events"><h3>Upcoming Events</h3><div class="value" id="kpiUpcoming">0</div></div>
+      <div class="card kpi" role="group" aria-label="Tasks completion"><h3>Tasks Completion %</h3><div class="value" id="kpiCompletion">0%</div></div>
+      <div class="card kpi" role="group" aria-label="Overdue tasks"><h3>Overdue Tasks</h3><div class="value" id="kpiOverdue">0</div></div>
+      <div class="card kpi" role="group" aria-label="Average rating"><h3>Average Rating</h3><div class="value" id="kpiRating">0.00</div></div>
+    </div>
+    <div class="hr"></div>
+    <div class="two">
+      <div class="card">
+        <div class="row"><h3>Active Tasks</h3><div class="spacer"></div><div class="small">Overdue / In Progress / Completed</div></div>
+        <div class="table-wrap" role="region" aria-label="Dashboard tasks">
+          <table id="tblDashTasks"><thead><tr>
+            <th scope="col">Task</th><th scope="col">Event</th><th scope="col">Assigned</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col" class="no-print">Actions</th>
+          </tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><h3>Filters</h3><div class="spacer"></div>
+          <button class="ghost" id="btnClearFilters" data-testid="filters-clear" aria-label="Clear filters"><svg class="icon"><use href="#ic-funnel"></use></svg> Clear</button>
+        </div>
+        <div class="grid" style="grid-template-columns: repeat(2,1fr); gap:8px;">
+          <div><div class="small">Search</div><input id="fSearch" placeholder="Search event/task…" data-testid="filter-search" aria-label="Search"/></div>
+          <div><div class="small">Event Type</div><select id="fType" data-testid="filter-type" aria-label="Filter by event type"><option value="">All</option><option>Wedding</option><option>Baptism</option><option>Party</option></select></div>
+          <div><div class="small">Status</div><select id="fStatus" data-testid="filter-status" aria-label="Filter by event status"><option value="">All</option><option>Planning</option><option>Executing</option><option>Completed</option></select></div>
+          <div><div class="small">Date From</div><input id="fFrom" type="date" data-testid="filter-from" aria-label="Date from"></div>
+          <div><div class="small">Date To</div><input id="fTo" type="date" data-testid="filter-to" aria-label="Date to"></div>
+        </div>
+        <div class="small muted">Pinned deadlines appear in Tasks & Dashboard when within 7 days.</div>
+      </div>
+    </div>
+    <div class="hr"></div>
+    <div class="card">
+      <div class="row"><h3 id="h-upcoming">Upcoming Events (filtered)</h3><div class="spacer"></div></div>
+      <div class="table-wrap" role="region" aria-labelledby="h-upcoming">
+        <table id="tblDashEvents">
+          <thead><tr><th scope="col">Event</th><th scope="col">Type</th><th scope="col">Date</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col">Owner</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- EVENTS -->
+  <section id="events" class="tab card" role="region" aria-labelledby="h-events" hidden>
+    <div class="row"><h3 id="h-events">Events</h3><div class="spacer"></div>
+      <button class="primary" id="btnAddEvent" data-testid="add-event"><svg class="icon"><use href="#ic-plus"></use></svg> Add Event</button>
+    </div>
+    <div class="table-wrap" role="region" aria-label="Events table">
+      <table id="tblEvents"><thead><tr>
+        <th scope="col">Title</th><th scope="col">Type</th><th scope="col">Date</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col">Owner</th><th scope="col">Lat</th><th scope="col">Lon</th><th scope="col" class="no-print">Actions</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <div class="hr"></div>
+    <h3>Event Form</h3>
+    <form class="grid" style="grid-template-columns: repeat(4,1fr); gap:8px;" aria-label="Event form" onsubmit="return false;">
+      <input id="eId" type="hidden" data-testid="event-id">
+      <div><div class="small">Title*</div><input id="eTitle" placeholder="e.g., García Baptism" required data-testid="event-title"/></div>
+      <div><div class="small">Type*</div><select id="eType" required data-testid="event-type"><option>Wedding</option><option>Baptism</option><option>Party</option></select></div>
+      <div><div class="small">Date*</div><input id="eDate" type="date" required data-testid="event-date"/></div>
+      <div><div class="small">Status*</div><select id="eStatus" required data-testid="event-status"><option>Planning</option><option>Executing</option><option>Completed</option></select></div>
+      <div class="autocomplete-wrap" style="grid-column: 1 / span 2;">
+        <div class="small">Address* (type to search)</div>
+        <input id="eAddress" placeholder="Start typing an address…" autocomplete="off" data-testid="event-address" aria-autocomplete="list" aria-controls="addrList" aria-expanded="false"/>
+        <div id="addrList" class="autocomplete-list" role="listbox" style="display:none;"></div>
+      </div>
+      <div><div class="small">Owner</div><input id="eOwner" placeholder="owner@yourorg.com" data-testid="event-owner"/></div>
+      <div><div class="small">Latitude</div><input id="eLat" type="number" step="any" placeholder="auto from address" data-testid="event-lat"/></div>
+      <div><div class="small">Longitude</div><input id="eLon" type="number" step="any" placeholder="auto from address" data-testid="event-lon"/></div>
+    </form>
+    <div class="row" style="margin-top:10px;">
+      <button class="success" id="btnSaveEvent" data-testid="save-event"><svg class="icon"><use href="#ic-save"></use></svg> Save</button>
+      <button class="ghost" id="btnResetEvent" data-testid="reset-event"><svg class="icon"><use href="#ic-refresh"></use></svg> Reset</button>
+    </div>
+    <div class="small muted" style="margin-top:6px;">Address search by OpenStreetMap Nominatim. Select a suggestion to enable saving.</div>
+  </section>
+
+  <!-- TIMELINE -->
+  <section id="timeline" class="tab card" role="region" aria-labelledby="h-timeline" hidden>
+    <div class="row"><h3 id="h-timeline">Timeline / Run-of-Show</h3><div class="spacer"></div>
+      <button class="primary" id="btnAddSlot" data-testid="add-slot"><svg class="icon"><use href="#ic-plus"></use></svg> Add Slot</button>
+      <button class="ghost no-print" id="btnPrintTimeline" data-testid="print-timeline" title="Print timeline"><svg class="icon"><use href="#ic-download"></use></svg> Print</button>
+    </div>
+    <div class="grid" style="grid-template-columns: 1fr 1fr; gap:12px">
+      <div class="card">
+        <div class="row"><h3>Slots</h3><div class="spacer"></div></div>
+        <div class="table-wrap" role="region" aria-label="Timeline slots">
+          <table id="tblTimeline">
+            <thead><tr>
+              <th scope="col">Event</th><th scope="col">Title</th><th scope="col">Location/Lane</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Notes</th><th scope="col" class="no-print">Actions</th>
+            </tr></thead><tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><h3>Slot Editor</h3><div class="spacer"></div></div>
+        <form id="slotForm" class="grid" style="grid-template-columns: repeat(2,1fr); gap:8px;" onsubmit="return false;">
+          <input id="sId" type="hidden" data-testid="slot-id">
+          <div><div class="small">Event*</div><select id="sEvent" required data-testid="slot-event"></select></div>
+          <div><div class="small">Title*</div><input id="sTitle" required data-testid="slot-title"/></div>
+          <div><div class="small">Lane (Location)</div><input id="sLane" placeholder="e.g., Ceremony Hall" data-testid="slot-lane"/></div>
+          <div><div class="small">Start*</div><input id="sStart" type="datetime-local" required data-testid="slot-start"/></div>
+          <div><div class="small">End*</div><input id="sEnd" type="datetime-local" required data-testid="slot-end"/></div>
+          <div style="grid-column:1/-1"><div class="small">Notes</div><textarea id="sNotes" data-testid="slot-notes"></textarea></div>
+        </form>
+        <div class="row">
+          <button class="success" id="btnSaveSlot" data-testid="save-slot"><svg class="icon"><use href="#ic-save"></use></svg> Save Slot</button>
+          <button class="ghost" id="btnResetSlot" data-testid="reset-slot"><svg class="icon"><use href="#ic-refresh"></use></svg> Reset</button>
+        </div>
+        <div id="slotConflicts" class="small muted" aria-live="polite" style="margin-top:6px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VENDORS -->
+  <section id="vendors" class="tab card" role="region" aria-labelledby="h-vendors" hidden>
+    <div class="row"><h3 id="h-vendors">Vendors</h3><div class="spacer"></div>
+      <button class="primary" id="btnAddVendor" data-testid="add-vendor"><svg class="icon"><use href="#ic-plus"></use></svg> Add Vendor</button>
+      <button class="ghost no-print" id="btnPrintVendors" data-testid="print-vendors"><svg class="icon"><use href="#ic-download"></use></svg> Print</button>
+    </div>
+    <div class="table-wrap" role="region" aria-label="Vendor sheet">
+      <table id="tblVendors">
+        <thead><tr>
+          <th scope="col">Name</th><th scope="col">Company</th><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Contract</th><th scope="col">Payment</th><th scope="col">Docs</th><th scope="col" class="no-print">Actions</th>
+        </tr></thead><tbody></tbody>
+      </table>
+    </div>
+    <div class="hr"></div>
+    <h3>Vendor Form</h3>
+    <form class="grid" style="grid-template-columns: repeat(4,1fr); gap:8px;" onsubmit="return false;">
+      <input id="vId" type="hidden" data-testid="vendor-id">
+      <div><div class="small">Name*</div><input id="vName" required data-testid="vendor-name"/></div>
+      <div><div class="small">Company</div><input id="vCompany" data-testid="vendor-company"/></div>
+      <div><div class="small">Role</div><input id="vRole" placeholder="e.g., Catering" data-testid="vendor-role"/></div>
+      <div><div class="small">Email</div><input id="vEmail" type="email" inputmode="email" data-testid="vendor-email"/></div>
+      <div><div class="small">Phone</div><input id="vPhone" inputmode="tel" data-testid="vendor-phone"/></div>
+      <div><div class="small">Contract</div><select id="vContract" data-testid="vendor-contract"><option>Draft</option><option>Sent</option><option>Signed</option></select></div>
+      <div><div class="small">Payment</div><select id="vPayment" data-testid="vendor-payment"><option>Due</option><option>Paid</option><option>Overdue</option></select></div>
+      <div><div class="small">Docs (comma list)</div><input id="vDocs" placeholder="e.g., W9, Insurance" data-testid="vendor-docs"/></div>
+    </form>
+    <div class="row" style="margin-top:10px;">
+      <button class="success" id="btnSaveVendor" data-testid="save-vendor"><svg class="icon"><use href="#ic-save"></use></svg> Save</button>
+      <button class="ghost" id="btnResetVendor" data-testid="reset-vendor"><svg class="icon"><use href="#ic-refresh"></use></svg> Reset</button>
+    </div>
+  </section>
+
+  <!-- BUDGET -->
+  <section id="budget" class="tab card" role="region" aria-labelledby="h-budget" hidden>
+    <div class="row"><h3 id="h-budget">Budget</h3><div class="spacer"></div>
+      <button class="primary" id="btnAddLine" data-testid="add-line"><svg class="icon"><use href="#ic-plus"></use></svg> Add Line</button>
+      <button class="ghost" id="btnExportCSV" data-testid="export-csv" title="Export CSV"><svg class="icon"><use href="#ic-download"></use></svg> Export CSV</button>
+    </div>
+    <div class="table-wrap" role="region" aria-label="Budget lines">
+      <table id="tblBudget">
+        <thead><tr>
+          <th scope="col">Event</th><th scope="col">Category</th><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Unit Cost</th><th scope="col">Tax %</th><th scope="col">Forecast</th><th scope="col">Actual</th><th scope="col">Variance</th><th scope="col" class="no-print">Actions</th>
+        </tr></thead><tbody></tbody>
+        <tfoot><tr>
+          <th colspan="6" scope="row">Totals</th>
+          <th id="sumForecast" aria-live="polite">0.00</th>
+          <th id="sumActual" aria-live="polite">0.00</th>
+          <th id="sumVariance" aria-live="polite">0.00</th>
+          <th></th>
+        </tr></tfoot>
+      </table>
+    </div>
+    <div class="hr"></div>
+    <h3>Budget Line Form</h3>
+    <form class="grid" style="grid-template-columns: repeat(5,1fr); gap:8px;" onsubmit="return false;">
+      <input id="bId" type="hidden" data-testid="budget-id">
+      <div><div class="small">Event*</div><select id="bEvent" required data-testid="budget-event"></select></div>
+      <div><div class="small">Category*</div><input id="bCat" required placeholder="e.g., Venue" data-testid="budget-cat"/></div>
+      <div><div class="small">Item*</div><input id="bItem" required placeholder="e.g., Ballroom" data-testid="budget-item"/></div>
+      <div><div class="small">Qty</div><input id="bQty" type="number" step="1" min="0" value="1" data-testid="budget-qty"/></div>
+      <div><div class="small">Unit Cost</div><input id="bUnit" type="number" step="0.01" min="0" value="0" data-testid="budget-unit"/></div>
+      <div><div class="small">Tax %</div><input id="bTax" type="number" step="0.01" min="0" value="0" data-testid="budget-tax"/></div>
+      <div><div class="small">Forecast</div><input id="bForecast" type="number" step="0.01" min="0" value="0" data-testid="budget-forecast"/></div>
+      <div><div class="small">Actual</div><input id="bActual" type="number" step="0.01" min="0" value="0" data-testid="budget-actual"/></div>
+      <div style="grid-column:1/-1"><div class="small">Notes</div><textarea id="bNotes" data-testid="budget-notes"></textarea></div>
+    </form>
+    <div class="row" style="margin-top:10px;">
+      <button class="success" id="btnSaveLine" data-testid="save-line"><svg class="icon"><use href="#ic-save"></use></svg> Save</button>
+      <button class="ghost" id="btnResetLine" data-testid="reset-line"><svg class="icon"><use href="#ic-refresh"></use></svg> Reset</button>
+    </div>
+  </section>
+
+  <!-- TASKS -->
+  <section id="tasks" class="tab card" role="region" aria-labelledby="h-tasks" hidden>
+    <div class="row"><h3 id="h-tasks">Tasks</h3><div class="spacer"></div>
+      <button class="primary" id="btnAddTask" data-testid="add-task"><svg class="icon"><use href="#ic-plus"></use></svg> Add Task</button>
+      <div class="small muted no-print">Shortcuts: <kbd>N</kbd> new task, <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> move to Not Started/In Progress/Completed.</div>
+    </div>
+    <div class="kanban" role="list" aria-label="Task board">
+      <div class="col" data-col="Not Started" aria-label="Not Started" role="group"><h3><svg class="icon"><use href="#ic-calendar"></use></svg> Not Started</h3><div id="col-not-started"></div></div>
+      <div class="col" data-col="In Progress" aria-label="In Progress" role="group"><h3><svg class="icon"><use href="#ic-calendar"></use></svg> In Progress</h3><div id="col-in-progress"></div></div>
+      <div class="col" data-col="Completed" aria-label="Completed" role="group"><h3><svg class="icon"><use href="#ic-check"></use></svg> Completed</h3><div id="col-completed"></div></div>
+    </div>
+    <div class="hr"></div>
+    <div class="table-wrap" role="region" aria-label="Tasks table">
+      <table id="tblTasks"><thead><tr>
+        <th scope="col">Task</th><th scope="col">Event</th><th scope="col">Due</th><th scope="col">Assigned</th><th scope="col">Status</th><th scope="col" class="no-print">Actions</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <div class="hr"></div>
+    <h3>Task Form</h3>
+    <form class="grid" style="grid-template-columns: repeat(4,1fr); gap:8px;" onsubmit="return false;">
+      <input id="tId" type="hidden" data-testid="task-id">
+      <div><div class="small">Event*</div><select id="tEvent" required data-testid="task-event"></select></div>
+      <div><div class="small">Title*</div><input id="tTitle" required placeholder="e.g., Book photographer" data-testid="task-title"/></div>
+      <div><div class="small">Due Date</div><input id="tDue" type="date" data-testid="task-due"/></div>
+      <div><div class="small">Assigned To</div><input id="tAssigned" placeholder="name or email" data-testid="task-assigned"/></div>
+      <div><div class="small">Status</div><select id="tStatus" data-testid="task-status"><option>Not Started</option><option>In Progress</option><option>Completed</option></select></div>
+      <div style="grid-column: 1/-1;"><div class="small">Notes</div><textarea id="tNotes" data-testid="task-notes"></textarea></div>
+    </form>
+    <div class="row" style="margin-top:10px;">
+      <button class="success" id="btnSaveTask" data-testid="save-task"><svg class="icon"><use href="#ic-save"></use></svg> Save</button>
+      <button class="ghost" id="btnResetTask" data-testid="reset-task"><svg class="icon"><use href="#ic-refresh"></use></svg> Reset</button>
+    </div>
+  </section>
+
+  <!-- MAP -->
+  <section id="map" class="tab card" role="region" aria-labelledby="h-map" hidden>
+    <div class="row"><h3 id="h-map">Venue & POIs (Map)</h3><div class="spacer"></div><div class="small">Markers follow current filters; add POIs below.</div></div>
+    <div id="leafletMap" class="map" role="application" aria-label="Map"></div>
+    <div class="hr"></div>
+    <h3>Points of Interest</h3>
+    <div class="grid" style="grid-template-columns: repeat(4,1fr); gap:8px;">
+      <input id="pId" type="hidden">
+      <div><div class="small">Label</div><input id="pLabel" placeholder="e.g., Hotel A" data-testid="poi-label"/></div>
+      <div><div class="small">Lat</div><input id="pLat" type="number" step="any" data-testid="poi-lat"/></div>
+      <div><div class="small">Lon</div><input id="pLon" type="number" step="any" data-testid="poi-lon"/></div>
+      <div><div class="small">Type</div><select id="pType" data-testid="poi-type"><option>Hotel</option><option>Parking</option><option>Vendor</option><option>Other</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px;">
+       <button class="success" id="btnAddPOI" data-testid="add-poi"><svg class="icon"><use href="#ic-plus"></use></svg> Add POI</button>
+       <button class="ghost" id="btnClearPOI" data-testid="clear-poi"><svg class="icon"><use href="#ic-trash"></use></svg> Clear POIs</button>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settings" class="tab card" role="region" aria-labelledby="h-settings" hidden>
+    <h3 id="h-settings">Settings & Data</h3>
+    <div class="row" style="gap:8px; margin:8px 0 12px;">
+      <button id="btnExport" class="primary" data-testid="export-json"><svg class="icon"><use href="#ic-download"></use></svg> Export JSON</button>
+      <label class="pill">Import JSON <input id="fileImport" type="file" accept="application/json" style="display:none;" data-testid="import-file"></label>
+      <button id="btnImport" class="primary" data-testid="import-choose"><svg class="icon"><use href="#ic-upload"></use></svg> Choose File…</button>
+      <button id="btnSeed" class="ghost" data-testid="seed-data"><svg class="icon"><use href="#ic-refresh"></use></svg> Load Demo Data</button>
+      <button id="btnClear" class="danger" data-testid="clear-data"><svg class="icon"><use href="#ic-trash"></use></svg> Clear All Data</button>
+    </div>
+    <div class="small">Data persists in your browser (<code>localStorage</code>). Use Export/Import to share or commit JSON.</div>
+    <div class="hr"></div>
+    <div class="small muted">Keyboard: <kbd>g</kbd> then <kbd>d</kbd>/<kbd>e</kbd>/<kbd>t</kbd>/<kbd>v</kbd>/<kbd>b</kbd>/<kbd>m</kbd>/<kbd>s</kbd> to go to Dashboard/Events/Tasks/Vendors/Budget/Map/Settings.</div>
+  </section>
+</main>
+
+<script>
+/* ---------- Utils ---------- */
+const qs=(s,r=document)=>r.querySelector(s), qsa=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const fmtMoney=n=>(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const toNumber=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
+const todayYMD=()=>new Date().toISOString().slice(0,10);
+const parseYMD=s=>{if(!s)return null; if(/\d{4}-\d{2}-\d{2}/.test(s)){const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)} const d2=new Date(s); return isNaN(d2)?null:d2};
+const parseLocal=s=>s?new Date(s):null;
+const isBefore=(a,b)=>{const da=parseYMD(a), db=parseYMD(b); if(!da||!db) return false; return da.getTime()<db.getTime()};
+const isAfter=(a,b)=>{const da=parseYMD(a), db=parseYMD(b); if(!da||!db) return false; return da.getTime()>db.getTime()};
+const addDays=(s,n)=>{const d=parseYMD(s)||new Date(); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10)};
+const fmtDate=s=>{if(!s)return""; const d=parseYMD(s)||parseLocal(s); if(!d)return""; return d.toLocaleDateString(undefined,{day:'2-digit',month:'short',year:'numeric'})};
+const fmtDateTime=s=>{if(!s)return""; const d=parseLocal(s)||new Date(s); return d.toLocaleString(undefined,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})};
+const uid=(p="id")=>`${p}_${Math.random().toString(36).slice(2,9)}`;
+const fragment=()=>document.createDocumentFragment();
+
+/* ---------- Theme ---------- */
+const THEME_KEY="epp_theme";
+function reflectThemeUI(){const isDark=document.documentElement.getAttribute("data-theme")==="dark"; qs("#themeLabel").textContent=isDark?"Dark":"Light"; const use=qs("#themeIcon use"); if(use) use.setAttribute("href",isDark?"#ic-moon":"#ic-sun"); qs("#themeToggle").setAttribute("aria-pressed",String(isDark))}
+function applyTheme(theme){const t=(theme==="dark")?"dark":"light"; document.documentElement.setAttribute("data-theme",t); localStorage.setItem(THEME_KEY,t); reflectThemeUI()}
+(function(){const saved=localStorage.getItem(THEME_KEY); if(saved){applyTheme(saved)}else{const prefersDark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches; applyTheme(prefersDark?"dark":"light")}})();
+qs("#themeToggle").addEventListener("click",()=>applyTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"));
+
+/* ---------- Router (hash) ---------- */
+const ROUTES=["#/dashboard","#/events","#/timeline","#/vendors","#/budget","#/tasks","#/map","#/settings"];
+function navigate(hash){const h=ROUTES.includes(hash)?hash:"#/dashboard"; if(location.hash!==h) location.hash=h; qsa(".tab").forEach(el=>el.hidden=true); const id=h.slice(2); const el=qs("#"+id); if(el) el.hidden=false; qsa('nav .tab-btn').forEach(b=>b.setAttribute("aria-current",b.getAttribute("data-route")===h?"page":"false")); renderAll(id); if(id==="map") setTimeout(()=>safe(renderMap),50)}
+window.addEventListener("hashchange",()=>navigate(location.hash||"#/dashboard"));
+qsa('nav .tab-btn').forEach(btn=>btn.addEventListener("click",()=>navigate(btn.getAttribute("data-route"))));
+navigate(location.hash||"#/dashboard");
+
+/* ---------- Store ---------- */
+const LS_KEY="epp_data_v1";
+const store={data:{events:[],tasks:[],notes:[],timeline:[],vendors:[],budget:[],pois:[]},
+  load(){try{const raw=localStorage.getItem(LS_KEY); if(raw) this.data=JSON.parse(raw)}catch(e){console.error(e)}},
+  save(){localStorage.setItem(LS_KEY,JSON.stringify(this.data))},
+  reset(){this.data={events:[],tasks:[],notes:[],timeline:[],vendors:[],budget:[],pois:[]}; this.save()},
+  upsert(col,obj){if(!obj.id){obj.id=uid(col.slice(0,3))} const a=this.data[col], i=a.findIndex(x=>x.id===obj.id); if(i>=0)a[i]=obj; else a.push(obj); this.save(); return obj.id},
+  remove(col,id){this.data[col]=this.data[col].filter(x=>x.id!==id); this.save()}
+};
+function seedDemo(){const t=todayYMD();
+  const ev=[{id:uid("evt"),title:"Martínez Wedding",eventType:"Wedding",eventDate:addDays(t,30),address:"]()
+function seedDemo(){
+  const t=todayYMD();
+  const ev=[
+    { id:uid("evt"), title:"Martínez Wedding", eventType:"Wedding", eventDate:addDays(t,30), address:"Zócalo, Centro, Ciudad de México", status:"Planning", owner:"laura@yourorg.com", lat:19.4326, lon:-99.1332 },
+    { id:uid("evt"), title:"García Baptism", eventType:"Baptism", eventDate:addDays(t,18), address:"Catedral de Guadalajara, Jalisco", status:"Planning", owner:"diego@yourorg.com", lat:20.6769, lon:-103.3466 },
+    { id:uid("evt"), title:"Fernández Anniversary Party", eventType:"Party", eventDate:addDays(t,7), address:"Macroplaza, Monterrey, NL", status:"Executing", owner:"ana@yourorg.com", lat:25.6714, lon:-100.309 }
+  ];
+  const tasks=[
+    { id:uid("tsk"), eventId:ev[0].id, title:"Confirm venue", dueDate:addDays(t,3), assignedTo:"Carlos", status:"In Progress", completedDate:"", notes:"Awaiting deposit" },
+    { id:uid("tsk"), eventId:ev[0].id, title:"Photographer booking", dueDate:addDays(t,5), assignedTo:"Maria", status:"Not Started", completedDate:"", notes:"" },
+    { id:uid("tsk"), eventId:ev[1].id, title:"Catering menu", dueDate:addDays(t,-1), assignedTo:"Diego", status:"Not Started", completedDate:"", notes:"" },
+    { id:uid("tsk"), eventId:ev[2].id, title:"Hire DJ", dueDate:addDays(t,2), assignedTo:"Ana", status:"Not Started", completedDate:"", notes:"" }
+  ];
+  const timeline=[
+    { id:uid("slt"), eventId:ev[0].id, title:"Rehearsal", lane:"Ceremony Hall", start:addDays(t,29)+"T17:00", end:addDays(t,29)+"T18:00", notes:"With officiant" },
+    { id:uid("slt"), eventId:ev[0].id, title:"Ceremony", lane:"Ceremony Hall", start:addDays(t,30)+"T15:00", end:addDays(t,30)+"T16:00", notes:"Seats 150" },
+    { id:uid("slt"), eventId:ev[2].id, title:"Soundcheck", lane:"Ballroom", start:addDays(t,7)+"T12:00", end:addDays(t,7)+"T13:00", notes:"Band + DJ" }
+  ];
+  const vendors=[
+    { id:uid("ven"), name:"Luna Catering", company:"Luna SA", role:"Catering", email:"sales@luna.mx", phone:"+52 55 0000 0000", contract:"Sent", payment:"Due", docs:"Insurance,W9" },
+    { id:uid("ven"), name:"FotoPro MX", company:"FotoPro", role:"Photography", email:"info@fotopro.mx", phone:"+52 33 1111 2222", contract:"Signed", payment:"Paid", docs:"Contract" }
+  ];
+  const budget=[
+    { id:uid("bud"), eventId:ev[0].id, cat:"Venue", item:"Hall Rental", qty:1, unit:25000, tax:16, forecast:29000, actual:0, notes:"Includes chairs" },
+    { id:uid("bud"), eventId:ev[0].id, cat:"Catering", item:"Dinner", qty:120, unit:550, tax:16, forecast:0, actual:0, notes:"3-course" },
+    { id:uid("bud"), eventId:ev[2].id, cat:"Music", item:"DJ Package", qty:1, unit:8000, tax:0, forecast:8000, actual:0, notes:"" }
+  ];
+  const pois=[
+    { id:uid("poi"), label:"Hotel Centro", type:"Hotel", lat:19.434, lon:-99.14 },
+    { id:uid("poi"), label:"Parking P1", type:"Parking", lat:19.431, lon:-99.129 }
+  ];
+  store.data={events:ev,tasks,notes:[],timeline,vendors,budget,pois};
+  store.save();
+}
+
+/* ---------- State & Filters ---------- */
+const state={
+  filters:{ search:"", type:"", status:"", from:"", to:"" },
+  currentRoute:"#/dashboard",
+  addrPick:null
+};
+
+function onFilterChange(){
+  state.filters.search = qs("#fSearch")?.value.trim() || "";
+  state.filters.type   = qs("#fType")?.value || "";
+  state.filters.status = qs("#fStatus")?.value || "";
+  state.filters.from   = qs("#fFrom")?.value || "";
+  state.filters.to     = qs("#fTo")?.value || "";
+  renderAll("dashboard");
+}
+["#fSearch","#fType","#fStatus","#fFrom","#fTo"].forEach(sel=>{
+  const el=qs(sel); if(el) el.addEventListener("input", onFilterChange);
+});
+qs("#btnClearFilters")?.addEventListener("click", ()=>{
+  ["fSearch","fType","fStatus","fFrom","fTo"].forEach(id=>{ const el=qs("#"+id); if(el) el.value="" });
+  onFilterChange();
+});
+
+function filteredEvents(){
+  const f=state.filters;
+  return store.data.events
+    .filter(e=>{
+      if(f.type && e.eventType!==f.type) return false;
+      if(f.status && e.status!==f.status) return false;
+      if(f.search){
+        const s=f.search.toLowerCase();
+        if(!(e.title||"").toLowerCase().includes(s) && !(e.address||"").toLowerCase().includes(s)) return false;
+      }
+      if(f.from && isBefore(e.eventDate, f.from)) return false;
+      if(f.to && isAfter(e.eventDate, f.to)) return false;
+      return true;
+    })
+    .sort((a,b)=> (a.eventDate||"").localeCompare(b.eventDate||""));
+}
+
+/* ---------- Renderers: KPIs & Helpers ---------- */
+function eventHasEnded(ev, nowYMD=todayYMD()){
+  if(!ev) return false;
+  if((ev.status||"").toLowerCase()==="completed") return true;
+  if(!ev.eventDate) return false;
+  return !isAfter(ev.eventDate, nowYMD);
+}
+
+function renderKPIs(){
+  const elU=qs("#kpiUpcoming"), elC=qs("#kpiCompletion"), elO=qs("#kpiOverdue"), elR=qs("#kpiRating");
+  if(!(elU&&elC&&elO&&elR)) return;
+  const today=todayYMD();
+  const evs=filteredEvents();
+  const eventIds=new Set(evs.map(e=>e.id));
+  const tasks=(store.data.tasks||[]).filter(t=>eventIds.has(t.eventId));
+  const notes=(store.data.notes||[]).filter(n=>eventIds.has(n.eventId));
+  const upcoming=evs.filter(e=>e.eventDate && !isBefore(e.eventDate, today)).length;
+  const totalTasks=tasks.length;
+  const completed=tasks.filter(t=>t.status==="Completed").length;
+  const overdue=tasks.filter(t=>t.status!=="Completed" && t.dueDate && isBefore(t.dueDate, today)).length;
+  const completion=totalTasks ? Math.round((completed/totalTasks)*100) : 0;
+  const ratings = notes.map(n=>{
+    const ev=store.data.events.find(e=>e.id===n.eventId);
+    if(!eventHasEnded(ev,today)) return NaN;
+    const r=Number(n.rating); return Number.isFinite(r)?r:NaN;
+  }).filter(Number.isFinite);
+  const avg = ratings.length ? (ratings.reduce((a,b)=>a+b,0)/ratings.length) : 0;
+  elU.textContent=String(upcoming);
+  elC.textContent=`${completion}%`;
+  elO.textContent=String(overdue);
+  elR.textContent=avg.toFixed(2);
+}
+
+function fillEventSelectors(){
+  const evs=store.data.events.slice().sort((a,b)=>a.title.localeCompare(b.title));
+  const selects=["#tEvent","#sEvent","#bEvent"].map(q=>qs(q)).filter(Boolean);
+  selects.forEach(sel=>{
+    const keep=sel.value;
+    sel.innerHTML="";
+    evs.forEach(e=>{
+      const o=document.createElement("option");
+      o.value=e.id; o.textContent=e.title;
+      if(e.id===keep) o.selected=true;
+      sel.appendChild(o);
+    });
+  });
+}
+
+/* ---------- Dashboard tables ---------- */
+function renderDashEvents(){
+  const tbody=qs("#tblDashEvents tbody"); if(!tbody) return; tbody.innerHTML="";
+  const frag=fragment();
+  filteredEvents().slice(0,12).forEach(e=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${e.title}</td><td>${e.eventType}</td><td>${fmtDate(e.eventDate)}</td><td>${e.address||""}</td><td><span class="status ${e.status==='Planning'?'s-planning':e.status==='Executing'?'s-executing':'s-completed'}">${e.status}</span></td><td>${e.owner||""}</td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+function isTaskOverdue(t){ if(t.status==="Completed"||!t.dueDate) return false; return isBefore(t.dueDate, todayYMD()) }
+function renderDashTasks(){
+  const tbody=qs("#tblDashTasks tbody"); if(!tbody) return; tbody.innerHTML="";
+  const fIds = new Set(filteredEvents().map(e=>e.id));
+  const tasks = store.data.tasks.filter(t=>fIds.has(t.eventId) && t.status!=="Completed")
+    .sort((a,b)=>(a.dueDate||"9999-12-31").localeCompare(b.dueDate||"9999-12-31")).slice(0,12);
+  const frag=fragment();
+  tasks.forEach(t=>{
+    const ev=store.data.events.find(e=>e.id===t.eventId);
+    const overdue=isTaskOverdue(t);
+    const stClass=t.status==="Completed"?"s-completed":t.status==="In Progress"?"s-executing":overdue?"s-overdue":"";
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${t.title}</td><td>${ev?ev.title:""}</td><td>${t.assignedTo||""}</td><td>${fmtDate(t.dueDate)}</td><td><span class="status ${stClass}">${overdue?'Overdue':t.status}</span></td><td class="row no-print"><button class="ghost" title="Complete" onclick="completeTask('${t.id}')"><svg class="icon"><use href="#ic-check"></use></svg></button><button class="ghost" title="Edit" onclick="editTask('${t.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button></td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+
+/* ---------- Events table & form actions ---------- */
+function renderEventsTable(){
+  const tbody=qs("#tblEvents tbody"); if(!tbody) return; tbody.innerHTML="";
+  const frag=fragment();
+  filteredEvents().forEach(e=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`
+      <td>${e.title}</td>
+      <td><span class="pill">${e.eventType}</span></td>
+      <td>${fmtDate(e.eventDate)}</td>
+      <td>${e.address||""}</td>
+      <td><span class="status ${e.status==='Planning'?'s-planning':e.status==='Executing'?'s-executing':'s-completed'}">${e.status}</span></td>
+      <td>${e.owner||""}</td>
+      <td>${e.lat??""}</td>
+      <td>${e.lon??""}</td>
+      <td class="row no-print">
+        <button class="ghost" title="Edit" onclick="editEvent('${e.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button>
+        <button class="danger" title="Delete" onclick="delEvent('${e.id}')"><svg class="icon"><use href="#ic-trash"></use></svg></button>
+      </td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+function resetEventForm(){
+  ["eId","eTitle","eOwner","eLat","eLon","eAddress"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""});
+  if(qs("#eType")) qs("#eType").value="Wedding";
+  if(qs("#eStatus")) qs("#eStatus").value="Planning";
+  if(qs("#eDate")) qs("#eDate").value="";
+  state.addrPick=null;
+  const list=qs("#addrList"); if(list){ list.style.display="none"; list.innerHTML="" }
+}
+function editEvent(id){
+  const e=store.data.events.find(x=>x.id===id); if(!e) return;
+  qs("#eId").value=e.id; qs("#eTitle").value=e.title||""; qs("#eType").value=e.eventType||"Wedding";
+  qs("#eDate").value=e.eventDate||""; qs("#eStatus").value=e.status||"Planning"; qs("#eOwner").value=e.owner||"";
+  qs("#eAddress").value=e.address||""; qs("#eLat").value=e.lat??""; qs("#eLon").value=e.lon??"";
+  state.addrPick = e.address && e.lat && e.lon ? {display_name:e.address,lat:e.lat,lon:e.lon}:null;
+  navigate("#/events");
+}
+function delEvent(id){
+  if(confirm("Delete event and its related tasks, timeline, notes, and budget?")){
+    store.remove("events",id);
+    // cascade
+    ["tasks","timeline","notes","budget"].forEach(col=>{
+      store.data[col]=store.data[col].filter(x=>x.eventId!==id);
+    });
+    store.save();
+    renderAll("events");
+  }
+}
+qs("#btnAddEvent")?.addEventListener("click",()=>{ resetEventForm(); navigate("#/events"); qs("#eTitle")?.focus() });
+qs("#btnSaveEvent")?.addEventListener("click",()=>{
+  const title=qs("#eTitle")?.value.trim(); const type=qs("#eType")?.value; const date=qs("#eDate")?.value;
+  const status=qs("#eStatus")?.value; const owner=qs("#eOwner")?.value.trim(); const address=qs("#eAddress")?.value.trim();
+  let lat=qs("#eLat")?.value?Number(qs("#eLat").value):null; let lon=qs("#eLon")?.value?Number(qs("#eLon").value):null;
+  if(!title || !date){ alert("Please fill Title and Date"); return }
+  // If user selected from autocomplete, prefer that coordinate pair
+  if(state.addrPick && state.addrPick.display_name===address){ lat=state.addrPick.lat; lon=state.addrPick.lon }
+  const e={ id:(qs("#eId")?.value||"").trim()||null, title, eventType:type, eventDate:date, status, owner, address, lat, lon };
+  store.upsert("events", e); resetEventForm(); renderAll("events");
+});
+qs("#btnResetEvent")?.addEventListener("click", resetEventForm);
+
+/* ---------- Render orchestrator ---------- */
+function renderAll(context){
+  fillEventSelectors();
+  renderKPIs();
+  renderDashTasks();
+  renderDashEvents();
+  renderEventsTable();
+  renderTasksTable();
+  renderKanban();
+  renderVendors();
+  renderBudget();
+  renderTimeline();
+  if((context||"") === "map"){ renderMap() }
+}
+
+/* ---------- Init ---------- */
+(function init(){
+  store.load();
+  if(!store.data.events.length) seedDemo();
+  renderAll();
+})();
+
+/* ---------- Tasks (list + kanban) ---------- */
+function completeTask(id){
+  const t=store.data.tasks.find(x=>x.id===id); if(!t) return;
+  t.status="Completed"; t.completedDate=new Date().toISOString();
+  store.save(); renderAll("tasks");
+}
+function renderTasksTable(){
+  const tbody=qs("#tblTasks tbody"); if(!tbody) return; tbody.innerHTML="";
+  const fIds=new Set(filteredEvents().map(e=>e.id));
+  const list=store.data.tasks.filter(t=>fIds.has(t.eventId));
+  const frag=fragment();
+  list.forEach(t=>{
+    const ev=store.data.events.find(e=>e.id===t.eventId);
+    const overdue=isTaskOverdue(t);
+    const stClass=t.status==="Completed"?"s-completed":t.status==="In Progress"?"s-executing":overdue?"s-overdue":"";
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${t.title}</td><td>${ev?ev.title:""}</td><td>${fmtDate(t.dueDate)}</td><td>${t.assignedTo||""}</td><td><span class="status ${stClass}">${overdue?'Overdue':t.status}</span></td><td class="row no-print"><button class="ghost" title="Complete" onclick="completeTask('${t.id}')"><svg class="icon"><use href="#ic-check"></use></svg></button><button class="ghost" title="Edit" onclick="editTask('${t.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button><button class="danger" title="Delete" onclick="delTask('${t.id}')"><svg class="icon"><use href="#ic-trash"></use></svg></button></td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+function renderKanban(){
+  const cols={ "Not Started":qs("#col-not-started"), "In Progress":qs("#col-in-progress"), "Completed":qs("#col-completed") };
+  Object.values(cols).forEach(c=>c&&(c.innerHTML=""));
+  const fIds=new Set(filteredEvents().map(e=>e.id));
+  const list=store.data.tasks.filter(t=>fIds.has(t.eventId));
+  list.forEach(t=>{
+    const el=document.createElement("div");
+    el.className="ticket"+(isTaskOverdue(t)?" overdue":"");
+    const ev=store.data.events.find(e=>e.id===t.eventId);
+    el.innerHTML=`<strong>${t.title}</strong><div class="meta">${ev?ev.title:""} • ${t.assignedTo||"Unassigned"} • ${fmtDate(t.dueDate)||"No due"}</div><div class="row no-print" style="margin-top:6px"><button class="ghost" title="Complete" onclick="completeTask('${t.id}')"><svg class="icon"><use href="#ic-check"></use></svg></button><button class="ghost" title="Edit" onclick="editTask('${t.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button></div>`;
+    const col=cols[t.status]||cols["Not Started"];
+    col && col.appendChild(el);
+  });
+}
+function resetTaskForm(){ ["tId","tTitle","tAssigned","tNotes"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""}); if(qs("#tDue")) qs("#tDue").value=""; if(qs("#tStatus")) qs("#tStatus").value="Not Started"; fillEventSelectors() }
+function editTask(id){
+  const t=store.data.tasks.find(x=>x.id===id); if(!t) return;
+  qs("#tId").value=t.id; qs("#tEvent").value=t.eventId; qs("#tTitle").value=t.title||"";
+  qs("#tDue").value=t.dueDate||""; qs("#tAssigned").value=t.assignedTo||"";
+  qs("#tStatus").value=t.status||"Not Started"; qs("#tNotes").value=t.notes||"";
+  navigate("#/tasks");
+}
+function delTask(id){ if(confirm("Delete this task?")){ store.remove("tasks",id); renderAll("tasks") } }
+qs("#btnAddTask")?.addEventListener("click",()=>{ resetTaskForm(); navigate("#/tasks"); qs("#tTitle")?.focus() });
+qs("#btnSaveTask")?.addEventListener("click",()=>{
+  const t={ id:(qs("#tId")?.value||"").trim()||null, eventId:qs("#tEvent")?.value, title:qs("#tTitle")?.value.trim(),
+    dueDate:qs("#tDue")?.value||"", assignedTo:qs("#tAssigned")?.value.trim(), status:qs("#tStatus")?.value, completedDate:"", notes:qs("#tNotes")?.value.trim() };
+  if(!t.eventId || !t.title){ alert("Please choose Event and fill Task title"); return }
+  store.upsert("tasks",t); resetTaskForm(); renderAll("tasks");
+});
+qs("#btnResetTask")?.addEventListener("click", resetTaskForm);
+
+/* ---------- Vendors ---------- */
+function renderVendors(){
+  const tbody=qs("#tblVendors tbody"); if(!tbody) return; tbody.innerHTML="";
+  const frag=fragment();
+  const list=store.data.vendors.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  list.forEach(v=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${v.name||""}</td><td>${v.company||""}</td><td>${v.role||""}</td><td>${v.email||""}</td><td>${v.phone||""}</td><td><span class="status">${v.contract||"—"}</span></td><td><span class="status ${v.payment==='Overdue'?'s-overdue':v.payment==='Paid'?'s-completed':''}">${v.payment||"—"}</span></td><td>${v.docs||""}</td><td class="row no-print"><button class="ghost" title="Edit" onclick="editVendor('${v.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button><button class="danger" title="Delete" onclick="delVendor('${v.id}')"><svg class="icon"><use href="#ic-trash"></use></svg></button></td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+function resetVendorForm(){ ["vId","vName","vCompany","vRole","vEmail","vPhone","vDocs"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""}); if(qs("#vContract")) qs("#vContract").value="Draft"; if(qs("#vPayment")) qs("#vPayment").value="Due" }
+function editVendor(id){
+  const v=store.data.vendors.find(x=>x.id===id); if(!v) return;
+  qs("#vId").value=v.id; qs("#vName").value=v.name||""; qs("#vCompany").value=v.company||""; qs("#vRole").value=v.role||"";
+  qs("#vEmail").value=v.email||""; qs("#vPhone").value=v.phone||""; qs("#vContract").value=v.contract||"Draft"; qs("#vPayment").value=v.payment||"Due"; qs("#vDocs").value=v.docs||"";
+  navigate("#/vendors");
+}
+function delVendor(id){ if(confirm("Delete this vendor?")){ store.remove("vendors",id); renderAll("vendors") } }
+qs("#btnAddVendor")?.addEventListener("click",()=>{ resetVendorForm(); navigate("#/vendors"); qs("#vName")?.focus() });
+qs("#btnSaveVendor")?.addEventListener("click",()=>{
+  const v={ id:(qs("#vId")?.value||"").trim()||null, name:qs("#vName")?.value.trim(), company:qs("#vCompany")?.value.trim(), role:qs("#vRole")?.value.trim(), email:qs("#vEmail")?.value.trim(), phone:qs("#vPhone")?.value.trim(), contract:qs("#vContract")?.value, payment:qs("#vPayment")?.value, docs:qs("#vDocs")?.value.trim() };
+  if(!v.name){ alert("Vendor name is required"); return }
+  store.upsert("vendors",v); resetVendorForm(); renderAll("vendors");
+});
+qs("#btnResetVendor")?.addEventListener("click", resetVendorForm);
+qs("#btnPrintVendors")?.addEventListener("click", ()=>window.print());
+
+/* ---------- Budget ---------- */
+function renderBudget(){
+  const tbody=qs("#tblBudget tbody"); if(!tbody) return; tbody.innerHTML="";
+  let sumF=0,sumA=0;
+  const fIds=new Set(filteredEvents().map(e=>e.id));
+  const rows=store.data.budget.filter(b=>!b.eventId || fIds.has(b.eventId));
+  const frag=fragment();
+  rows.forEach(b=>{
+    const ev=store.data.events.find(e=>e.id===b.eventId);
+    const forecast = b.forecast || (toNumber(b.qty)*toNumber(b.unit)*(1+toNumber(b.tax)/100));
+    const actual = toNumber(b.actual);
+    sumF+=forecast; sumA+=actual;
+    const variance = actual - forecast;
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${ev?ev.title:"—"}</td><td>${b.cat||""}</td><td>${b.item||""}</td><td>${b.qty??1}</td><td>${fmtMoney(b.unit||0)}</td><td>${toNumber(b.tax||0).toFixed(2)}</td><td>${fmtMoney(forecast)}</td><td>${fmtMoney(actual)}</td><td>${fmtMoney(variance)}</td><td class="row no-print"><button class="ghost" title="Edit" onclick="editLine('${b.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button><button class="danger" title="Delete" onclick="delLine('${b.id}')"><svg class="icon"><use href="#ic-trash"></use></svg></button></td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+  qs("#sumForecast").textContent=fmtMoney(sumF);
+  qs("#sumActual").textContent=fmtMoney(sumA);
+  qs("#sumVariance").textContent=fmtMoney(sumA-sumF);
+}
+function resetLineForm(){ ["bId","bCat","bItem","bNotes"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""}); ["bQty","bUnit","bTax","bForecast","bActual"].forEach(id=>{const el=qs("#"+id); if(el) el.value="0"}); fillEventSelectors() }
+function editLine(id){
+  const b=store.data.budget.find(x=>x.id===id); if(!b) return;
+  qs("#bId").value=b.id; qs("#bEvent").value=b.eventId||""; qs("#bCat").value=b.cat||""; qs("#bItem").value=b.item||"";
+  qs("#bQty").value=b.qty??1; qs("#bUnit").value=b.unit??0; qs("#bTax").value=b.tax??0; qs("#bForecast").value=b.forecast??0; qs("#bActual").value=b.actual??0; qs("#bNotes").value=b.notes||"";
+  navigate("#/budget");
+}
+function delLine(id){ if(confirm("Delete this budget line?")){ store.remove("budget",id); renderAll("budget") } }
+qs("#btnAddLine")?.addEventListener("click",()=>{ resetLineForm(); navigate("#/budget"); qs("#bCat")?.focus() });
+qs("#btnSaveLine")?.addEventListener("click",()=>{
+  const b={ id:(qs("#bId")?.value||"").trim()||null, eventId:qs("#bEvent")?.value||"", cat:qs("#bCat")?.value.trim(), item:qs("#bItem")?.value.trim(), qty:toNumber(qs("#bQty")?.value), unit:toNumber(qs("#bUnit")?.value), tax:toNumber(qs("#bTax")?.value), forecast:toNumber(qs("#bForecast")?.value), actual:toNumber(qs("#bActual")?.value), notes:qs("#bNotes")?.value.trim() };
+  if(!b.cat || !b.item){ alert("Category and Item are required"); return }
+  store.upsert("budget",b); resetLineForm(); renderAll("budget");
+});
+qs("#btnResetLine")?.addEventListener("click", resetLineForm);
+qs("#btnExportCSV")?.addEventListener("click",()=>{
+  const headers=["Event","Category","Item","Qty","Unit","Tax%","Forecast","Actual","Variance","Notes"];
+  let csv=headers.join(",")+"\n";
+  store.data.budget.forEach(b=>{
+    const ev=store.data.events.find(e=>e.id===b.eventId);
+    const forecast=b.forecast || (toNumber(b.qty)*toNumber(b.unit)*(1+toNumber(b.tax)/100));
+    const actual=toNumber(b.actual);
+    const variance=actual-forecast;
+    const row=[(ev?ev.title:""), b.cat||"", b.item||"", b.qty??1, b.unit??0, b.tax??0, forecast, actual, variance, (b.notes||"").replace(/,/g,";")];
+    csv+=row.join(",")+"\n";
+  });
+  const blob=new Blob([csv],{type:"text/csv"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="budget_export.csv";
+  a.click();
+});
+
+/* ---------- Timeline ---------- */
+function renderTimeline(){
+  const tbody=qs("#tblTimeline tbody"); if(!tbody) return; tbody.innerHTML="";
+  const fIds=new Set(filteredEvents().map(e=>e.id));
+  const rows=store.data.timeline.filter(s=>fIds.has(s.eventId));
+  rows.sort((a,b)=> (a.start||"").localeCompare(b.start||""));
+  const frag=fragment();
+  rows.forEach(s=>{
+    const ev=store.data.events.find(e=>e.id===s.eventId);
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${ev?ev.title:""}</td><td>${s.title||""}</td><td>${s.lane||""}</td><td>${fmtDateTime(s.start)||""}</td><td>${fmtDateTime(s.end)||""}</td><td>${s.notes||""}</td><td class="row no-print"><button class="ghost" title="Edit" onclick="editSlot('${s.id}')"><svg class="icon"><use href="#ic-edit"></use></svg></button><button class="danger" title="Delete" onclick="delSlot('${s.id}')"><svg class="icon"><use href="#ic-trash"></use></svg></button></td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+  detectConflicts();
+}
+function detectConflicts(){
+  const msg=qs("#slotConflicts"); if(!msg) return;
+  const byLane={};
+  store.data.timeline.forEach(s=>{
+    const key=(s.lane||"General")+"::"+(s.eventId||"");
+    (byLane[key] ||= []).push(s);
+  });
+  let conflicts=[];
+  Object.values(byLane).forEach(list=>{
+    list.sort((a,b)=>(a.start||"").localeCompare(b.start||""));
+    for(let i=0;i<list.length-1;i++){
+      const A=list[i], B=list[i+1];
+      if(A.end && B.start && (B.start < A.end)){
+        conflicts.push(`${A.lane||"General"}: "${A.title}" overlaps "${B.title}"`);
+      }
+    }
+  });
+  msg.textContent = conflicts.length ? `Conflicts: ${conflicts.length} — `+conflicts.join(" • ") : "No time conflicts detected.";
+}
+function resetSlotForm(){ ["sId","sTitle","sLane","sNotes"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""}); ["sStart","sEnd"].forEach(id=>{const el=qs("#"+id); if(el) el.value=""}); fillEventSelectors() }
+function editSlot(id){
+  const s=store.data.timeline.find(x=>x.id===id); if(!s) return;
+  qs("#sId").value=s.id; qs("#sEvent").value=s.eventId||""; qs("#sTitle").value=s.title||""; qs("#sLane").value=s.lane||"";
+  qs("#sStart").value=s.start||""; qs("#sEnd").value=s.end||""; qs("#sNotes").value=s.notes||"";
+  navigate("#/timeline");
+}
+function delSlot(id){ if(confirm("Delete this slot?")){ store.remove("timeline",id); renderAll("timeline") } }
+qs("#btnAddSlot")?.addEventListener("click",()=>{ resetSlotForm(); navigate("#/timeline"); qs("#sTitle")?.focus() });
+qs("#btnSaveSlot")?.addEventListener("click",()=>{
+  const s={ id:(qs("#sId")?.value||"").trim()||null, eventId:qs("#sEvent")?.value, title:qs("#sTitle")?.value.trim(), lane:qs("#sLane")?.value.trim(), start:qs("#sStart")?.value, end:qs("#sEnd")?.value, notes:qs("#sNotes")?.value.trim() };
+  if(!s.eventId || !s.title || !s.start || !s.end){ alert("Please fill required fields"); return }
+  if(s.end < s.start){ alert("End must be after Start"); return }
+  store.upsert("timeline",s); resetSlotForm(); renderAll("timeline");
+});
+qs("#btnResetSlot")?.addEventListener("click", resetSlotForm);
+qs("#btnPrintTimeline")?.addEventListener("click", ()=>window.print());
+
+/* ---------- Settings: Export/Import/Seed/Clear ---------- */
+qs("#btnExport")?.addEventListener("click",()=>{
+  const blob=new Blob([JSON.stringify(store.data,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`event_planner_export_${new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")}.json`; a.click();
+});
+qs("#btnImport")?.addEventListener("click",()=>qs("#fileImport")?.click());
+qs("#fileImport")?.addEventListener("change",(ev)=>{
+  const f=ev.target.files[0]; if(!f) return; const reader=new FileReader();
+  reader.onload=()=>{ try{ const json=JSON.parse(reader.result); if(!json.events||!json.tasks||!json.timeline||!json.vendors||!json.budget) throw new Error("Invalid JSON"); store.data=json; store.save(); renderAll(); alert("Import successful!") }catch(e){ alert("Import failed: "+e.message) } };
+  reader.readAsText(f);
+});
+qs("#btnSeed")?.addEventListener("click",()=>{ if(confirm("Load demo data? This overwrites current data.")){ seedDemo(); renderAll() } });
+qs("#btnClear")?.addEventListener("click",()=>{ if(confirm("Clear ALL data?")){ store.reset(); renderAll() } });
+
+/* ---------- Map (Leaflet) ---------- */
+function renderMap(){
+  const el=qs("#leafletMap"); if(!el) return;
+  if(!window.L){ el.innerHTML='<div style="padding:12px">Map library failed to load. Please check your connection.</div>'; return; }
+  if(!renderMap._map){
+    renderMap._map=L.map(el).setView([23.6345,-102.5528],5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(renderMap._map);
+  }
+  const map=renderMap._map;
+  // clear markers
+  if(renderMap._markers){ renderMap._markers.forEach(m=>map.removeLayer(m)); }
+  renderMap._markers=[];
+  const evs=filteredEvents().filter(e=>e.lat && e.lon);
+  evs.forEach(e=>{
+    const m=L.marker([e.lat,e.lon]).addTo(map);
+    m.bindPopup(`<b>${e.title}</b><br>${e.eventType} — ${fmtDate(e.eventDate)}<br>${e.address||""}<br>Status: ${e.status}`);
+    renderMap._markers.push(m);
+  });
+  (store.data.pois||[]).forEach(p=>{
+    if(p.lat && p.lon){
+      const m=L.marker([p.lat,p.lon]).addTo(map);
+      m.bindPopup(`<b>${p.label||"POI"}</b><br>${p.type||""}`);
+      renderMap._markers.push(m);
+    }
+  });
+  if(renderMap._markers.length){
+    const group=new L.featureGroup(renderMap._markers); map.fitBounds(group.getBounds().pad(0.2));
+  }
+}
+qs("#btnAddPOI")?.addEventListener("click",()=>{
+  const p={ id:uid("poi"), label:qs("#pLabel")?.value.trim(), lat:toNumber(qs("#pLat")?.value), lon:toNumber(qs("#pLon")?.value), type:qs("#pType")?.value };
+  if(!p.label || !p.lat || !p.lon){ alert("Please fill label and coordinates"); return }
+  store.data.pois.push(p); store.save(); renderMap();
+});
+qs("#btnClearPOI")?.addEventListener("click",()=>{ if(confirm("Remove all POIs?")){ store.data.pois=[]; store.save(); renderMap() } });
+
+/* ---------- Address Autocomplete (Nominatim) ---------- */
+let addrTimer=null; let addrActiveIndex=-1;
+function hideAddr(){ const list=qs("#addrList"); if(list){ list.style.display="none"; list.innerHTML=""; addrActiveIndex=-1; qs("#eAddress")?.setAttribute("aria-expanded","false"); } }
+function showAddr(){ const list=qs("#addrList"); if(list){ list.style.display="block"; qs("#eAddress")?.setAttribute("aria-expanded","true"); } }
+function debounced(fn,ms=350){ return (...args)=>{ clearTimeout(addrTimer); addrTimer=setTimeout(()=>fn(...args),ms) } }
+async function fetchSuggestions(q){
+  const list=qs("#addrList"); if(!list) return;
+  if(!q || q.length<3){ hideAddr(); return; }
+  const url=new URL("https://nominatim.openstreetmap.org/search");
+  url.searchParams.set("format","jsonv2"); url.searchParams.set("addressdetails","1"); url.searchParams.set("limit","8"); url.searchParams.set("q",q);
+  // Mexico bounding box
+  url.searchParams.set("viewbox","-118.6,32.8,-86.5,14.3"); url.searchParams.set("bounded","1");
+  const res=await fetch(url,{headers:{Accept:"application/json","User-Agent":"EventPlannerPro/1.0 (GitHub Pages demo)"}});
+  if(!res.ok){ hideAddr(); return; }
+  const json=await res.json(); renderSuggestions(json);
+}
+function renderSuggestions(list){
+  const ul=qs("#addrList"); if(!ul) return;
+  if(!Array.isArray(list)||list.length===0){ hideAddr(); return; }
+  ul.innerHTML="";
+  list.forEach((item,idx)=>{
+    const div=document.createElement("div");
+    div.className="autocomplete-item"+(idx===0?" active":"");
+    div.setAttribute("role","option");
+    div.dataset.lat=item.lat; div.dataset.lon=item.lon; div.dataset.display=item.display_name;
+    div.innerHTML=`<svg class="icon" aria-hidden="true"><use href="#ic-pin"></use></svg> ${item.display_name}`;
+    div.addEventListener("click",()=>selectSuggestion(div));
+    ul.appendChild(div);
+  });
+  addrActiveIndex=0; showAddr();
+}
+function selectSuggestion(node){
+  const display=node.dataset.display; const lat=Number(node.dataset.lat); const lon=Number(node.dataset.lon);
+  qs("#eAddress").value=display; qs("#eLat").value=lat; qs("#eLon").value=lon;
+  state.addrPick={display_name:display,lat,lon}; hideAddr();
+}
+qs("#eAddress")?.addEventListener("input", debounced((e)=>{ state.addrPick=null; qs("#eLat").value=""; qs("#eLon").value=""; fetchSuggestions(e.target.value.trim()) },350));
+qs("#eAddress")?.addEventListener("focus", ()=>{ const list=qs("#addrList"); if(list && list.childElementCount>0) showAddr() });
+document.addEventListener("click",(e)=>{ const list=qs("#addrList"); const inp=qs("#eAddress"); if(list && !list.contains(e.target) && e.target!==inp) hideAddr() });
+qs("#eAddress")?.addEventListener("keydown",(e)=>{
+  const list=qs("#addrList"); if(!list) return;
+  const items=Array.from(list.children); if(!items.length) return;
+  if(e.key==="ArrowDown"){ e.preventDefault(); addrActiveIndex=clamp(addrActiveIndex+1,0,items.length-1); items.forEach(it=>it.classList.remove("active")); items[addrActiveIndex].classList.add("active"); items[addrActiveIndex].scrollIntoView({block:"nearest"}) }
+  if(e.key==="ArrowUp"){ e.preventDefault(); addrActiveIndex=clamp(addrActiveIndex-1,0,items.length-1); items.forEach(it=>it.classList.remove("active")); items[addrActiveIndex].classList.add("active"); items[addrActiveIndex].scrollIntoView({block:"nearest"}) }
+if(e.key==="Enter"){ e.preventDefault(); selectSuggestion(items[addrActiveIndex]) }
+});
+</script>
+
+<!-- 🔥 Add this block below -->
+<script>
+/* Hotfix: robust hash routing + event delegation */
+(function(){
+  const safe = (fn)=>{ try{ typeof fn==="function" && fn() } catch(e){ console.error(e) } };
+  const ROUTES = ["#/dashboard","#/events","#/timeline","#/vendors","#/budget","#/tasks","#/map","#/settings"];
+
+  function navigate(hash){
+    const h = ROUTES.includes(hash) ? hash : "#/dashboard";
+    if (location.hash !== h) location.hash = h;
+
+    // Show active route, hide others
+    document.querySelectorAll(".tab").forEach(el => el.hidden = true);
+    const id = h.slice(2);
+    const view = document.getElementById(id);
+    if (view) view.hidden = false;
+
+    // Update selected state in nav
+    document.querySelectorAll('nav .tab-btn').forEach(b=>{
+      b.setAttribute("aria-current", b.getAttribute("data-route") === h ? "page" : "false");
+    });
+
+    // Re-render page-specific content
+    if (typeof renderAll === "function") renderAll(id);
+    if (id === "map") setTimeout(()=>safe(window.renderMap), 50);
+  }
+
+  // Delegate clicks from the header nav (works even if buttons are recreated)
+  document.addEventListener("click", (e)=>{
+    const btn = e.target.closest('nav .tab-btn[data-route]');
+    if (!btn) return;
+    e.preventDefault();
+    navigate(btn.getAttribute("data-route"));
+  });
+
+  // Support back/forward
+  window.addEventListener("hashchange", ()=>navigate(location.hash));
+
+  // Initial route
+  navigate(location.hash || "#/dashboard");
+})();
+</script>
+<!-- 🔥 End of added block -->
+
+</body>
+</html>
